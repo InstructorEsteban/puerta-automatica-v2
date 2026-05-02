@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Puerta Automática – Simulación Interactiva</title>
+  <style>
+    /* ========== Variables y Reset ========== */
+    :root {
+      --bg-sky: #1a1a2e;
+      --building-wall: #2c2c3e;
+      --building-light: #3a3a55;
+      --floor: #111118;
+      --floor-tile: #1c1c2a;
+      --door-frame: #4a3728;
+      --door-panel: #6b8fa3;
+      --door-glass: rgba(140,190,220,0.35);
+      --door-edge: #a0c4d8;
+      --led-off: #1a1a1a;
+      --yellow: #f5c518;
+      --green: #00e676;
+      --text-main: #e0e8f0;
+      --text-dim: #7a8a99;
+      --panel-bg: rgba(10,10,20,0.85);
+      --accent: #00bcd4;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Courier New', monospace;
+      background: var(--bg-sky);
+      color: var(--text-main);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* ========== Título superior ========== */
+    header {
+      text-align: center;
+      padding: 10px 0 4px;
+      letter-spacing: 4px;
+      font-size: clamp(10px, 2vw, 14px);
+      color: var(--accent);
+      text-transform: uppercase;
+      text-shadow: 0 0 12px var(--accent);
+      flex-shrink: 0;
+    }
+    header span { color: var(--text-dim); font-size: 0.8em; letter-spacing: 2px; }
+
+    /* ========== Área HUD (LEDs + distancia + estado) ========== */
+    #hud {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: clamp(16px, 4vw, 40px);
+      padding: 8px 20px;
+      flex-shrink: 0;
+    }
+
+    /* Panel LEDs */
+    .led-panel {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: var(--panel-bg);
+      border: 1px solid #ffffff18;
+      border-radius: 12px;
+      padding: 10px 18px;
+      box-shadow: inset 0 0 20px #00000060;
+    }
+    .led-group {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+    }
+    .led {
+      width: clamp(24px, 4vw, 38px);
+      height: clamp(24px, 4vw, 38px);
+      border-radius: 50%;
+      background: var(--led-off);
+      border: 2px solid #ffffff22;
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .led.yellow-on {
+      background: var(--yellow);
+      box-shadow: 0 0 14px 6px #f5c51899, 0 0 30px 10px #f5c51844;
+    }
+    .led.green-on {
+      background: var(--green);
+      box-shadow: 0 0 14px 6px #00e67699, 0 0 30px 10px #00e67644;
+    }
+    .led-label {
+      font-size: clamp(8px, 1.5vw, 11px);
+      color: var(--text-dim);
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    /* Distancia */
+    .dist-box {
+      background: var(--panel-bg);
+      border: 1px solid #ffffff18;
+      border-radius: 12px;
+      padding: 10px 18px;
+      text-align: center;
+      box-shadow: inset 0 0 20px #00000060;
+    }
+    .dist-label { font-size: clamp(8px, 1.5vw, 10px); color: var(--text-dim); letter-spacing: 2px; text-transform: uppercase; }
+    #distValue {
+      font-size: clamp(22px, 5vw, 42px);
+      font-weight: bold;
+      color: var(--accent);
+      text-shadow: 0 0 10px var(--accent);
+      line-height: 1.1;
+    }
+    .dist-unit { font-size: clamp(8px, 1.5vw, 11px); color: var(--text-dim); }
+
+    /* Estado puerta */
+    .status-box {
+      background: var(--panel-bg);
+      border: 1px solid #ffffff18;
+      border-radius: 12px;
+      padding: 10px 18px;
+      text-align: center;
+      box-shadow: inset 0 0 20px #00000060;
+      min-width: clamp(100px, 18vw, 170px);
+    }
+    .status-label { font-size: clamp(8px, 1.5vw, 10px); color: var(--text-dim); letter-spacing: 2px; text-transform: uppercase; }
+    #doorStatus {
+      font-size: clamp(12px, 2.5vw, 18px);
+      font-weight: bold;
+      letter-spacing: 2px;
+      transition: color 0.3s;
+    }
+    #doorStatus.closed { color: var(--yellow); text-shadow: 0 0 8px #f5c51888; }
+    #doorStatus.open   { color: var(--green);  text-shadow: 0 0 8px #00e67688; }
+
+    /* ========== Escena principal ========== */
+    #scene {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Fondo – cielo / edificio */
+    #bg {
+      position: absolute; inset: 0;
+      /* Gradiente de ambiente exterior */
+      background: linear-gradient(180deg, #0f0f1e 0%, #1a1a2e 45%, #23233a 100%);
+    }
+    /* Estrellas decorativas */
+    #bg::before {
+      content: '';
+      position: absolute; inset: 0;
+      background-image:
+        radial-gradient(1px 1px at 10% 15%, #ffffff44, transparent),
+        radial-gradient(1px 1px at 25% 8%, #ffffff33, transparent),
+        radial-gradient(1px 1px at 40% 20%, #ffffff44, transparent),
+        radial-gradient(1px 1px at 60% 5%,  #ffffff22, transparent),
+        radial-gradient(1px 1px at 75% 18%, #ffffff33, transparent),
+        radial-gradient(1px 1px at 90% 10%, #ffffff44, transparent),
+        radial-gradient(1px 1px at 15% 35%, #ffffff22, transparent),
+        radial-gradient(1px 1px at 50% 30%, #ffffff33, transparent),
+        radial-gradient(1px 1px at 85% 28%, #ffffff22, transparent);
+    }
+
+    /* Pared del edificio */
+    #wall {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 72%;
+      background: var(--building-wall);
+      border-top: 3px solid #ffffff0a;
+      /* Textura sutil */
+      background-image: repeating-linear-gradient(
+        90deg,
+        transparent 0px, transparent 59px,
+        #ffffff04 60px, #ffffff04 61px
+      ), repeating-linear-gradient(
+        180deg,
+        transparent 0px, transparent 29px,
+        #ffffff03 30px, #ffffff03 31px
+      );
+    }
+
+    /* Cornisa superior */
+    #wall::before {
+      content: '';
+      position: absolute;
+      top: -12px; left: 0; right: 0; height: 12px;
+      background: linear-gradient(180deg, #3a3a55, var(--building-wall));
+      border-top: 2px solid #ffffff15;
+    }
+
+    /* Luces ambiente del edificio */
+    .ambient-light {
+      position: absolute;
+      width: 120px; height: 60px;
+      border-radius: 4px;
+      background: rgba(255,220,120,0.06);
+      border: 1px solid rgba(255,220,120,0.1);
+      top: 20%;
+    }
+    .ambient-light:nth-child(1) { left: 8%;  }
+    .ambient-light:nth-child(2) { left: 20%; }
+    .ambient-light:nth-child(3) { left: 33%; }
+
+    /* Piso */
+    #floor {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 22%;
+      background: var(--floor);
+      /* Baldosas */
+      background-image:
+        repeating-linear-gradient(90deg, transparent 0, transparent 79px, #ffffff07 80px),
+        repeating-linear-gradient(180deg, transparent 0, transparent 39px, #ffffff05 40px);
+      border-top: 2px solid #ffffff0a;
+      box-shadow: inset 0 8px 30px #00000088;
+    }
+
+    /* Reflejo en el piso */
+    #floor::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; height: 60%;
+      background: linear-gradient(180deg, rgba(0,188,212,0.04), transparent);
+    }
+
+    /* ========== Marco de la puerta ========== */
+    #door-frame {
+      position: absolute;
+      right: 8%;
+      bottom: 22%; /* sobre el piso */
+      width: clamp(90px, 14vw, 160px);
+      height: clamp(130px, 40vh, 260px);
+      background: var(--door-frame);
+      border: 3px solid #3a2c20;
+      border-radius: 4px 4px 0 0;
+      box-shadow: -6px 0 20px #00000080, 6px 0 20px #00000080;
+      overflow: hidden;
+      display: flex;
+      align-items: stretch;
+    }
+
+    /* Panel de luz sobre la puerta */
+    #door-frame::before {
+      content: '';
+      position: absolute;
+      top: -18px; left: -6px; right: -6px; height: 18px;
+      background: linear-gradient(180deg, #6b5040, #4a3728);
+      border-radius: 4px 4px 0 0;
+      border: 2px solid #3a2c20;
+    }
+
+    /* Luz cenital sobre la puerta */
+    #door-frame::after {
+      content: '';
+      position: absolute;
+      top: -50px; left: 20%; right: 20%; height: 50px;
+      background: radial-gradient(ellipse at bottom, rgba(255,220,120,0.15), transparent 80%);
+      pointer-events: none;
+    }
+
+    /* ========== Paneles de la puerta corrediza ========== */
+    /* La puerta se divide en panel izquierdo y derecho que se abren hacia los lados */
+    .door-panel {
+      flex: 1;
+      background: var(--door-panel);
+      background-image:
+        linear-gradient(180deg, rgba(255,255,255,0.15) 0%, rgba(255,255,255,0.05) 40%, rgba(0,0,0,0.15) 100%),
+        linear-gradient(90deg, rgba(255,255,255,0.1) 0%, transparent 40%);
+      border: 1px solid rgba(255,255,255,0.1);
+      transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Reflejo tipo cristal */
+    .door-panel::before {
+      content: '';
+      position: absolute;
+      top: 5%; left: 10%; width: 30%; height: 80%;
+      background: linear-gradient(135deg, rgba(255,255,255,0.18), transparent 60%);
+      border-radius: 2px;
+    }
+
+    /* Barra horizontal decorativa */
+    .door-panel::after {
+      content: '';
+      position: absolute;
+      top: 50%; left: 5%; right: 5%; height: 4px;
+      background: rgba(255,255,255,0.25);
+      border-radius: 2px;
+      transform: translateY(-50%);
+    }
+
+    #door-left  { transform-origin: left  center; }
+    #door-right { transform-origin: right center; }
+
+    /* Estado abierto: deslizar hacia afuera */
+    #door-left.open  { transform: translateX(-90%); }
+    #door-right.open { transform: translateX(90%); }
+
+    /* Interior visible cuando la puerta está abierta */
+    #door-interior {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, #0d0d1a, #12121f);
+      z-index: -1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #door-interior::before {
+      content: '▌';
+      font-size: 2em;
+      color: #ffffff08;
+      letter-spacing: 12px;
+    }
+
+    /* Sensor de la puerta */
+    #sensor {
+      position: absolute;
+      top: -28px; left: 50%;
+      transform: translateX(-50%);
+      width: 28px; height: 10px;
+      background: #222;
+      border-radius: 4px;
+      border: 1px solid #444;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 7px;
+      color: #00e676;
+      z-index: 10;
+    }
+
+    /* Rayo sensor visual */
+    #sensor-ray {
+      position: absolute;
+      top: -24px;
+      right: calc(8% + clamp(90px, 14vw, 160px));
+      height: 4px;
+      background: linear-gradient(90deg, transparent, rgba(0,230,118,0.25), rgba(0,230,118,0.6));
+      border-radius: 2px;
+      transform-origin: right center;
+      transition: width 0.1s, opacity 0.3s;
+      pointer-events: none;
+      opacity: 0;
+    }
+    #sensor-ray.active { opacity: 1; }
+
+    /* ========== Persona ========== */
+    #person {
+      position: absolute;
+      bottom: 22%;
+      width: clamp(32px, 6vw, 56px);
+      transition: left 0.12s linear;
+      /* La posición left se controla por JS */
+    }
+
+    /* SVG persona dibujada con CSS shapes */
+    #person svg {
+      width: 100%;
+      height: auto;
+      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.6));
+    }
+
+    /* Sombra en el piso */
+    #person::after {
+      content: '';
+      position: absolute;
+      bottom: -4px;
+      left: 50%; transform: translateX(-50%);
+      width: 80%;
+      height: 8px;
+      background: radial-gradient(ellipse, rgba(0,0,0,0.5), transparent 70%);
+      border-radius: 50%;
+    }
+
+    /* ========== Línea de distancia ========== */
+    #dist-line {
+      position: absolute;
+      bottom: calc(22% + clamp(16px, 2.5vw, 24px));
+      height: 2px;
+      background: repeating-linear-gradient(90deg, var(--accent) 0, var(--accent) 6px, transparent 6px, transparent 12px);
+      opacity: 0.5;
+      transition: left 0.12s linear, width 0.12s linear;
+      pointer-events: none;
+    }
+    #dist-line::before, #dist-line::after {
+      content: '';
+      position: absolute;
+      top: 50%; transform: translateY(-50%);
+      width: 2px; height: 10px;
+      background: var(--accent);
+    }
+    #dist-line::before { left: 0; }
+    #dist-line::after  { right: 0; }
+
+    /* ========== Controles teclado (hint) ========== */
+    #controls-hint {
+      position: absolute;
+      bottom: 6px;
+      left: 50%; transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: clamp(9px, 1.5vw, 12px);
+      color: var(--text-dim);
+      letter-spacing: 1px;
+      white-space: nowrap;
+    }
+    .key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px; height: 28px;
+      background: #ffffff10;
+      border: 1px solid #ffffff25;
+      border-radius: 6px;
+      font-size: 14px;
+      box-shadow: 0 3px 0 #00000060;
+    }
+    .key.active { background: var(--accent); color: #000; box-shadow: 0 0 8px var(--accent); }
+
+    /* ========== Botones móviles ========== */
+    #mobile-controls {
+      display: none;
+      justify-content: center;
+      gap: 20px;
+      padding: 10px;
+      flex-shrink: 0;
+    }
+    @media (max-width: 700px) {
+      #mobile-controls { display: flex; }
+    }
+    .mob-btn {
+      width: 60px; height: 60px;
+      border-radius: 50%;
+      background: #ffffff12;
+      border: 2px solid #ffffff25;
+      color: var(--text-main);
+      font-size: 26px;
+      cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px #00000060;
+      transition: background 0.15s, box-shadow 0.15s;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .mob-btn:active {
+      background: var(--accent);
+      box-shadow: 0 0 16px var(--accent);
+    }
+
+    /* ========== Zona de peligro / apertura ========== */
+    #trigger-zone {
+      position: absolute;
+      bottom: 0;
+      right: calc(8% + clamp(90px, 14vw, 160px) - 2px);
+      width: 4px;
+      height: 22%;
+      background: linear-gradient(180deg, transparent, #ff572244);
+      border-right: 2px dashed #ff572233;
+      pointer-events: none;
+    }
+    #trigger-zone::before {
+      content: '20cm';
+      position: absolute;
+      top: 4px; right: 6px;
+      font-size: 9px;
+      color: #ff572266;
+      letter-spacing: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Título -->
+  <header>
+    🚪 Simulación Puerta Automática
+    <br><span>← → Mueve la persona con las flechas del teclado</span>
+  </header>
+
+  <!-- HUD: LEDs, distancia, estado -->
+  <div id="hud">
+    <!-- LEDs -->
+    <div class="led-panel">
+      <div class="led-group">
+        <div class="led" id="ledYellow"></div>
+        <div class="led-label">Cerrada</div>
+      </div>
+      <div class="led-group">
+        <div class="led" id="ledGreen"></div>
+        <div class="led-label">Abierta</div>
+      </div>
+    </div>
+
+    <!-- Distancia -->
+    <div class="dist-box">
+      <div class="dist-label">Distancia</div>
+      <div id="distValue">--</div>
+      <div class="dist-unit">cm</div>
+    </div>
+
+    <!-- Estado -->
+    <div class="status-box">
+      <div class="status-label">Estado</div>
+      <div id="doorStatus" class="closed">CERRADA</div>
+    </div>
+  </div>
+
+  <!-- Escena -->
+  <div id="scene">
+    <!-- Fondo -->
+    <div id="bg">
+      <div class="ambient-light"></div>
+      <div class="ambient-light"></div>
+      <div class="ambient-light"></div>
+    </div>
+
+    <!-- Pared -->
+    <div id="wall"></div>
+
+    <!-- Piso -->
+    <div id="floor"></div>
+
+    <!-- Zona de activación (20 cm) -->
+    <div id="trigger-zone"></div>
+
+    <!-- Línea de distancia -->
+    <div id="dist-line"></div>
+
+    <!-- Marco y paneles de la puerta -->
+    <div id="door-frame">
+      <div id="door-interior"></div>
+      <div class="door-panel" id="door-left"></div>
+      <div class="door-panel" id="door-right"></div>
+      <!-- Sensor óptico -->
+      <div id="sensor">◉</div>
+    </div>
+
+    <!-- Rayo del sensor -->
+    <div id="sensor-ray"></div>
+
+    <!-- Persona -->
+    <div id="person">
+      <!--
+        Persona dibujada en SVG puro:
+        - Cabeza (círculo)
+        - Cuerpo (rect redondeado)
+        - Brazos (líneas)
+        - Piernas (rect)
+        Colores modernos y agradables
+      -->
+      <svg viewBox="0 0 60 120" xmlns="http://www.w3.org/2000/svg">
+        <!-- Sombra/cuerpo base -->
+        <defs>
+          <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#4fc3f7"/>
+            <stop offset="100%" stop-color="#0288d1"/>
+          </linearGradient>
+          <linearGradient id="pantsGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#37474f"/>
+            <stop offset="100%" stop-color="#263238"/>
+          </linearGradient>
+          <linearGradient id="shoeGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#5d4037"/>
+            <stop offset="100%" stop-color="#3e2723"/>
+          </linearGradient>
+          <radialGradient id="skinGrad" cx="50%" cy="40%" r="50%">
+            <stop offset="0%" stop-color="#ffccbc"/>
+            <stop offset="100%" stop-color="#ff8a65"/>
+          </radialGradient>
+        </defs>
+
+        <!-- Cabeza -->
+        <circle cx="30" cy="14" r="12" fill="url(#skinGrad)" />
+        <!-- Cabello -->
+        <path d="M18 10 Q20 2 30 1 Q40 2 42 10 Q38 6 30 6 Q22 6 18 10 Z" fill="#4e342e"/>
+        <!-- Ojos -->
+        <ellipse cx="25" cy="13" rx="2" ry="2.5" fill="#263238"/>
+        <ellipse cx="35" cy="13" rx="2" ry="2.5" fill="#263238"/>
+        <!-- Brillo ojos -->
+        <circle cx="26" cy="12" r="0.8" fill="white" opacity="0.8"/>
+        <circle cx="36" cy="12" r="0.8" fill="white" opacity="0.8"/>
+        <!-- Nariz -->
+        <path d="M29 17 Q30 19 31 17" stroke="#d4745a" stroke-width="1" fill="none"/>
+        <!-- Boca (sonrisa) -->
+        <path d="M26 20 Q30 23 34 20" stroke="#c0604a" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+        <!-- Orejas -->
+        <ellipse cx="18" cy="15" rx="3" ry="3.5" fill="#ffccbc"/>
+        <ellipse cx="42" cy="15" rx="3" ry="3.5" fill="#ffccbc"/>
+
+        <!-- Cuello -->
+        <rect x="27" y="25" width="6" height="5" rx="2" fill="#ffccbc"/>
+
+        <!-- Cuerpo (torso – camisa) -->
+        <rect x="17" y="29" width="26" height="30" rx="5" fill="url(#bodyGrad)"/>
+        <!-- Detalle cuello camisa -->
+        <path d="M24 29 L30 36 L36 29" fill="white" opacity="0.15"/>
+        <!-- Bolsillo decorativo -->
+        <rect x="19" y="33" width="9" height="7" rx="2" fill="rgba(255,255,255,0.12)"/>
+
+        <!-- Brazo izquierdo -->
+        <rect x="8" y="30" width="9" height="22" rx="4" fill="url(#bodyGrad)"/>
+        <!-- Mano izquierda -->
+        <ellipse cx="12.5" cy="55" rx="5" ry="6" fill="#ffccbc"/>
+
+        <!-- Brazo derecho -->
+        <rect x="43" y="30" width="9" height="22" rx="4" fill="url(#bodyGrad)"/>
+        <!-- Mano derecha -->
+        <ellipse cx="47.5" cy="55" rx="5" ry="6" fill="#ffccbc"/>
+
+        <!-- Pantalón izquierdo -->
+        <rect x="17" y="57" width="11" height="35" rx="4" fill="url(#pantsGrad)"/>
+        <!-- Pantalón derecho -->
+        <rect x="32" y="57" width="11" height="35" rx="4" fill="url(#pantsGrad)"/>
+
+        <!-- Zapato izquierdo -->
+        <ellipse cx="22" cy="93" rx="8" ry="4.5" fill="url(#shoeGrad)"/>
+        <!-- Zapato derecho -->
+        <ellipse cx="38" cy="93" rx="8" ry="4.5" fill="url(#shoeGrad)"/>
+
+        <!-- Cinturón -->
+        <rect x="17" y="56" width="26" height="4" rx="2" fill="#5d4037" opacity="0.7"/>
+        <rect x="28" y="55" width="4" height="6" rx="1" fill="#ffd54f" opacity="0.8"/>
+      </svg>
+    </div>
+
+    <!-- Hint de controles -->
+    <div id="controls-hint">
+      <div class="key" id="keyLeft">⬅</div>
+      <span>Alejarse</span>
+      &nbsp;|&nbsp;
+      <span>Acercarse</span>
+      <div class="key" id="keyRight">➡</div>
+    </div>
+  </div>
+
+  <!-- Controles móviles (solo visible en pantallas pequeñas) -->
+  <div id="mobile-controls">
+    <button class="mob-btn" id="btnLeft"  title="Alejarse">⬅</button>
+    <button class="mob-btn" id="btnRight" title="Acercarse">➡</button>
+  </div>
+
+  <script>
+    /* ============================================================
+       SIMULACIÓN PUERTA AUTOMÁTICA
+       Control: flechas del teclado (izquierda / derecha)
+       Puerta se abre si distancia < 20 cm (umbral)
+    ============================================================ */
+
+    /* ---- Configuración ---- */
+    const STEP         = 3;          // píxeles por tecla
+    const THRESHOLD_CM = 20;        // cm para abrir la puerta
+    const SCALE_PX_CM  = 4;         // píxeles por cm en la escena
+
+    /* ---- Referencias DOM ---- */
+    const personEl    = document.getElementById('person');
+    const doorLeft    = document.getElementById('door-left');
+    const doorRight   = document.getElementById('door-right');
+    const doorFrame   = document.getElementById('door-frame');
+    const ledYellow   = document.getElementById('ledYellow');
+    const ledGreen    = document.getElementById('ledGreen');
+    const distValue   = document.getElementById('distValue');
+    const doorStatus  = document.getElementById('doorStatus');
+    const distLine    = document.getElementById('dist-line');
+    const sensorRay   = document.getElementById('sensor-ray');
+    const keyLeft     = document.getElementById('keyLeft');
+    const keyRight    = document.getElementById('keyRight');
+    const sceneEl     = document.getElementById('scene');
+
+    /* ---- Estado ---- */
+    let doorOpen      = false;
+    let personX       = 0;   // posición left en px del borde izquierdo de la persona
+    let personW       = 0;   // ancho de la persona en px
+    let sceneW        = 0;   // ancho de la escena
+    let doorLeftEdge  = 0;   // píxel donde empieza el marco de la puerta (borde izquierdo)
+
+    /* ---- Inicialización de posiciones ---- */
+    function init() {
+      sceneW   = sceneEl.offsetWidth;
+      personW  = personEl.offsetWidth;
+
+      // Calcular borde izquierdo del frame de la puerta (right: 8%)
+      const frameW    = doorFrame.offsetWidth;
+      const frameRight = sceneW * 0.08;
+      doorLeftEdge     = sceneW - frameRight - frameW;
+
+      // Posición inicial: persona a exactamente 30 cm de la puerta
+      // distPx = 30 cm * SCALE_PX_CM → personX = doorLeftEdge - personW - distPx
+      const initDistPx = 30 * SCALE_PX_CM;
+      personX = Math.max(0, doorLeftEdge - personW - initDistPx);
+      personEl.style.left = personX + 'px';
+
+      updateAll();
+    }
+
+    /* ---- Cálculo de distancia ---- */
+    function getDistanceCm() {
+      // Borde derecho de la persona vs borde izquierdo del marco
+      const personRight = personX + personW;
+      const distPx      = Math.max(0, doorLeftEdge - personRight);
+      return Math.round(distPx / SCALE_PX_CM);
+    }
+
+    /* ---- Actualizar todo el HUD y la puerta ---- */
+    function updateAll() {
+      const dist = getDistanceCm();
+
+      // Distancia
+      distValue.textContent = dist;
+
+      // Línea de distancia
+      const personCenter = personX + personW / 2;
+      const lineLeft     = personX + personW - 4;
+      const lineWidth    = Math.max(0, doorLeftEdge - lineLeft - 4);
+      distLine.style.left  = lineLeft + 'px';
+      distLine.style.width = lineWidth + 'px';
+
+      // Rayo sensor
+      sensorRay.style.width = Math.max(0, doorLeftEdge - personX) + 'px';
+
+      // Decidir si abrir o cerrar
+      const shouldOpen = dist < THRESHOLD_CM;
+      if (shouldOpen !== doorOpen) {
+        doorOpen = shouldOpen;
+        setDoorState(doorOpen);
+      }
+
+      // Rayo activo si muy cerca
+      sensorRay.classList.toggle('active', dist < THRESHOLD_CM + 15);
+    }
+
+    /* ---- Abrir / cerrar puerta ---- */
+    function setDoorState(open) {
+      if (open) {
+        doorLeft.classList.add('open');
+        doorRight.classList.add('open');
+        ledYellow.classList.remove('yellow-on');
+        ledGreen.classList.add('green-on');
+        doorStatus.textContent = '✅ ABIERTA';
+        doorStatus.className   = 'open';
+      } else {
+        doorLeft.classList.remove('open');
+        doorRight.classList.remove('open');
+        ledGreen.classList.remove('green-on');
+        ledYellow.classList.add('yellow-on');
+        doorStatus.textContent = '🔒 CERRADA';
+        doorStatus.className   = 'closed';
+      }
+    }
+
+    /* ---- Mover persona ---- */
+    function movePerson(direction) {
+      // direction: -1 = izquierda (alejarse), +1 = derecha (acercarse)
+      const newX = personX + direction * STEP;
+
+      // Límites: no salir de la escena ni entrar al marco de la puerta
+      const minX = 0;
+      const maxX = doorLeftEdge - personW + 4; // puede llegar casi hasta la puerta
+
+      personX = Math.max(minX, Math.min(newX, maxX));
+      personEl.style.left = personX + 'px';
+      updateAll();
+    }
+
+    /* ---- Teclado ---- */
+    const keysPressed = {};
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft'  || e.key === 'ArrowRight') {
+        e.preventDefault();
+        keysPressed[e.key] = true;
+        if (e.key === 'ArrowLeft')  { keyLeft.classList.add('active');  movePerson(-1); }
+        if (e.key === 'ArrowRight') { keyRight.classList.add('active'); movePerson(+1); }
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      keysPressed[e.key] = false;
+      if (e.key === 'ArrowLeft')  keyLeft.classList.remove('active');
+      if (e.key === 'ArrowRight') keyRight.classList.remove('active');
+    });
+
+    /* ---- Repetición continua al mantener tecla presionada ---- */
+    let holdInterval = null;
+    document.addEventListener('keydown', (e) => {
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !holdInterval) {
+        holdInterval = setInterval(() => {
+          if (keysPressed['ArrowLeft'])  movePerson(-1);
+          if (keysPressed['ArrowRight']) movePerson(+1);
+        }, 60);
+      }
+    });
+    document.addEventListener('keyup', () => {
+      if (!keysPressed['ArrowLeft'] && !keysPressed['ArrowRight']) {
+        clearInterval(holdInterval);
+        holdInterval = null;
+      }
+    });
+
+    /* ---- Botones móviles ---- */
+    function setupMobileBtn(btnId, dir) {
+      const btn = document.getElementById(btnId);
+      let interval = null;
+
+      function start() {
+        movePerson(dir);
+        interval = setInterval(() => movePerson(dir), 80);
+      }
+      function stop() {
+        clearInterval(interval);
+        interval = null;
+      }
+
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); });
+      btn.addEventListener('pointerup',   stop);
+      btn.addEventListener('pointerleave', stop);
+      btn.addEventListener('touchstart',  (e) => { e.preventDefault(); start(); }, { passive: false });
+      btn.addEventListener('touchend',    stop);
+    }
+
+    setupMobileBtn('btnLeft',  -1);
+    setupMobileBtn('btnRight', +1);
+
+    /* ---- Resize ---- */
+    window.addEventListener('resize', () => {
+      // Recalcular dimensiones manteniendo la proporción relativa de la persona
+      const prevSceneW = sceneW;
+      sceneW  = sceneEl.offsetWidth;
+      personW = personEl.offsetWidth;
+
+      const ratio     = sceneW / prevSceneW;
+      personX         = Math.round(personX * ratio);
+
+      const frameW    = doorFrame.offsetWidth;
+      const frameRight = sceneW * 0.08;
+      doorLeftEdge     = sceneW - frameRight - frameW;
+
+      personX = Math.max(0, Math.min(personX, doorLeftEdge - personW + 4));
+      personEl.style.left = personX + 'px';
+      updateAll();
+    });
+
+    /* ---- Arranque ---- */
+    window.addEventListener('load', () => {
+      // Esperar un frame para que el layout esté completo
+      requestAnimationFrame(() => {
+        init();
+        // Estado inicial: puerta cerrada
+        setDoorState(false);
+      });
+    });
+  </script>
+</body>
+</html>
