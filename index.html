@@ -430,33 +430,63 @@
     }
     .key.active { background: var(--accent); color: #000; box-shadow: 0 0 8px var(--accent); }
 
-    /* ========== Botones móviles ========== */
+    /* ========== Botones de control (siempre visibles) ========== */
     #mobile-controls {
-      display: none;
+      display: flex;
       justify-content: center;
-      gap: 20px;
-      padding: 10px;
+      align-items: flex-start;
+      gap: 28px;
+      padding: 10px 20px 20px;
       flex-shrink: 0;
+      background: linear-gradient(180deg, transparent, rgba(0,0,0,0.25));
     }
-    @media (max-width: 700px) {
-      #mobile-controls { display: flex; }
+    .btn-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
     }
     .mob-btn {
-      width: 60px; height: 60px;
-      border-radius: 50%;
-      background: #ffffff12;
-      border: 2px solid #ffffff25;
+      position: relative;
+      width: clamp(54px, 9vw, 74px);
+      height: clamp(54px, 9vw, 74px);
+      border-radius: 16px;
+      background: linear-gradient(145deg, #1e2a38, #111820);
+      border: 2px solid #ffffff20;
       color: var(--text-main);
-      font-size: 26px;
+      font-size: clamp(24px, 4vw, 34px);
       cursor: pointer;
       display: flex; align-items: center; justify-content: center;
-      box-shadow: 0 4px 12px #00000060;
-      transition: background 0.15s, box-shadow 0.15s;
+      box-shadow:
+        0 6px 16px #00000070,
+        inset 0 1px 0 #ffffff15,
+        inset 0 -2px 0 #00000050;
+      transition: background 0.15s, box-shadow 0.15s, transform 0.1s, border-color 0.2s;
       -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      outline: none;
     }
-    .mob-btn:active {
-      background: var(--accent);
-      box-shadow: 0 0 16px var(--accent);
+    .mob-btn:hover {
+      border-color: var(--accent);
+      box-shadow:
+        0 6px 22px #00000080,
+        0 0 14px rgba(0,188,212,0.25),
+        inset 0 1px 0 #ffffff20;
+    }
+    .mob-btn.pressed {
+      background: linear-gradient(145deg, #0a3a4a, #052a38);
+      border-color: var(--accent);
+      box-shadow:
+        0 2px 8px #00000080,
+        0 0 22px rgba(0,188,212,0.5),
+        inset 0 2px 6px #00000060;
+      transform: translateY(2px) scale(0.95);
+    }
+    .btn-label {
+      font-size: clamp(8px, 1.2vw, 10px);
+      letter-spacing: 1.5px;
+      color: var(--text-dim);
+      text-transform: uppercase;
     }
 
     /* ========== Zona de peligro / apertura ========== */
@@ -644,10 +674,16 @@
     </div>
   </div>
 
-  <!-- Controles móviles (solo visible en pantallas pequeñas) -->
+  <!-- Botones de control: teclado, mouse y táctil -->
   <div id="mobile-controls">
-    <button class="mob-btn" id="btnLeft"  title="Alejarse">⬅</button>
-    <button class="mob-btn" id="btnRight" title="Acercarse">➡</button>
+    <div class="btn-wrap">
+      <button class="mob-btn" id="btnLeft" title="Alejarse (←)">⬅</button>
+      <span class="btn-label">Alejarse</span>
+    </div>
+    <div class="btn-wrap">
+      <button class="mob-btn" id="btnRight" title="Acercarse (→)">➡</button>
+      <span class="btn-label">Acercarse</span>
+    </div>
   </div>
 
   <script>
@@ -807,29 +843,48 @@
       }
     });
 
-    /* ---- Botones móviles ---- */
-    function setupMobileBtn(btnId, dir) {
+    /* ---- Botones de control (mouse + táctil unificados con Pointer Events) ---- */
+    function setupBtn(btnId, dir) {
       const btn = document.getElementById(btnId);
       let interval = null;
+      let active   = false;
 
-      function start() {
+      function start(e) {
+        e.preventDefault();
+        if (active) return;       // evitar doble disparo
+        active = true;
+        btn.classList.add('pressed');
+        btn.setPointerCapture(e.pointerId); // capturar el puntero para no perder eventos
         movePerson(dir);
-        interval = setInterval(() => movePerson(dir), 80);
+        interval = setInterval(() => movePerson(dir), 70);
       }
-      function stop() {
+
+      function stop(e) {
+        if (!active) return;
+        active = false;
+        btn.classList.remove('pressed');
         clearInterval(interval);
         interval = null;
       }
 
-      btn.addEventListener('pointerdown', (e) => { e.preventDefault(); start(); });
-      btn.addEventListener('pointerup',   stop);
-      btn.addEventListener('pointerleave', stop);
-      btn.addEventListener('touchstart',  (e) => { e.preventDefault(); start(); }, { passive: false });
-      btn.addEventListener('touchend',    stop);
+      btn.addEventListener('pointerdown',   start);
+      btn.addEventListener('pointerup',     stop);
+      btn.addEventListener('pointercancel', stop);
+      btn.addEventListener('pointerleave',  stop);
     }
 
-    setupMobileBtn('btnLeft',  -1);
-    setupMobileBtn('btnRight', +1);
+    setupBtn('btnLeft',  -1);
+    setupBtn('btnRight', +1);
+
+    /* Sincronizar visual de botones con el teclado */
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft')  document.getElementById('btnLeft').classList.add('pressed');
+      if (e.key === 'ArrowRight') document.getElementById('btnRight').classList.add('pressed');
+    });
+    document.addEventListener('keyup', (e) => {
+      if (e.key === 'ArrowLeft')  document.getElementById('btnLeft').classList.remove('pressed');
+      if (e.key === 'ArrowRight') document.getElementById('btnRight').classList.remove('pressed');
+    });
 
     /* ---- Resize ---- */
     window.addEventListener('resize', () => {
